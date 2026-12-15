@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+ <!DOCTYPE html>
 <html lang="fr">
 <head>
   <meta charset="UTF-8" />
@@ -62,4 +62,224 @@
     }
     button {
       border: none;
-      border-radius: 8px
+      border-radius: 8px;
+      padding: 10px 14px;
+      font-size: 0.92rem;
+      font-weight: 600;
+      color: #fff;
+      cursor: pointer;
+    }
+    .btn-primary { background: #238636; }
+    .btn-mic { background: #1f6feb; }
+    .btn-speak { background: #9e6a03; }
+    .btn-stop { background: #da3633; }
+    .status {
+      font-size: 0.88rem;
+      color: #8b949e;
+      margin-top: 10px;
+      min-height: 20px;
+    }
+    pre {
+      white-space: pre-wrap;
+      background: #0d1117;
+      border: 1px solid #30363d;
+      border-radius: 8px;
+      padding: 12px;
+      margin-top: 12px;
+      font-family: inherit;
+      line-height: 1.5;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>AI Football Coach</h1>
+
+    <div class="grid">
+      <div>
+        <label for="age">Âge du joueur</label>
+        <input id="age" type="text" placeholder="Ex : 16 ans" />
+      </div>
+      <div>
+        <label for="pays">Pays / Ville</label>
+        <input id="pays" type="text" placeholder="Ex : RDC / Kinshasa" />
+      </div>
+      <div>
+        <label for="poste">Poste / numéro</label>
+        <input id="poste" type="text" placeholder="Ex : ailier, milieu, 10" />
+      </div>
+      <div>
+        <label for="systeme">Système de jeu</label>
+        <input id="systeme" type="text" placeholder="Ex : 4-3-3, 4-4-2" />
+      </div>
+      <div class="full">
+        <label for="question">Ta question ou ton objectif d'entraînement</label>
+        <textarea id="question" placeholder="Ex : Condition physique et dribbles sur l'aile..."></textarea>
+      </div>
+    </div>
+
+    <div class="row">
+      <button class="btn-primary" id="btnAsk" type="button">Demander au Coach</button>
+      <button class="btn-mic" id="btnMic" type="button">Micro : Parler</button>
+      <button class="btn-speak" id="btnSpeak" type="button">Lire à voix haute</button>
+      <button class="btn-stop" id="btnStop" type="button">Stop voix</button>
+    </div>
+
+    <div class="status" id="status"></div>
+    <pre id="output">La réponse du Coach IA apparaîtra ici.</pre>
+  </div>
+
+  <script>
+    const RELAY_URL = "https://shy-leaf-b527.wetshishembo.workers.dev";
+    const MODEL = "gemini-3.5-flash-lite";
+    const SYSTEM_COACH =
+      "Tu es un entraîneur de football bienveillant, clair et pédagogue. " +
+      "Adapte tes réponses à l'âge, au pays (aliments locaux accessibles), au poste " +
+      "et au système de jeu du joueur. C'est TOI qui choisis et fixes les durées " +
+      "en minutes adaptées à chaque étape de la séance (échauffement, " +
+      "travail technique/tactique, récupération) selon l'âge et l'objectif du joueur. " +
+      "Structure en 5 parties courtes : " +
+      "1. ROLE & PLACEMENT, 2. SCHEMA TACTIQUE (texte simple), " +
+      "3. PROGRAMME & EXERCICES CHRONOMETRES (tu fixes toi-même les minutes pour chaque étape), " +
+      "4. CONSEILS DE JEU (3 conseils), 5. ALIMENTATION. " +
+      "N'utilise jamais de balises HTML ni de triples accents graves.";
+
+    const statusEl = document.getElementById("status");
+    const outputEl = document.getElementById("output");
+    const questionEl = document.getElementById("question");
+    const ageEl = document.getElementById("age");
+    const paysEl = document.getElementById("pays");
+    const posteEl = document.getElementById("poste");
+    const systemeEl = document.getElementById("systeme");
+
+    function nettoyerTexte(txt) {
+      return String(txt || "")
+        .replace(/<[^>]+>/g, "")
+        .replace(/```[a-z]*|```/gi, "")
+        .replace(/\*\*/g, "")
+        .replace(/\*/g, "")
+        .trim();
+    }
+
+    function parler(texte) {
+      if (!("speechSynthesis" in window)) {
+        statusEl.textContent = "Synthèse vocale non supportée sur ce navigateur.";
+        return;
+      }
+      window.speechSynthesis.cancel();
+      const propre = nettoyerTexte(texte);
+      if (!propre) return;
+      const utter = new SpeechSynthesisUtterance(propre);
+      utter.lang = "fr-FR";
+      utter.rate = 1.0;
+      utter.onstart = () => {
+        statusEl.textContent = "Le Coach IA parle...";
+      };
+      utter.onend = () => {
+        statusEl.textContent = "Lecture terminée.";
+      };
+      window.speechSynthesis.speak(utter);
+    }
+
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const btnMic = document.getElementById("btnMic");
+    if (SpeechRec && btnMic) {
+      const rec = new SpeechRec();
+      rec.lang = "fr-FR";
+      rec.interimResults = false;
+
+      btnMic.addEventListener("click", () => {
+        statusEl.textContent = "Écoute en cours... parle maintenant.";
+        rec.start();
+      });
+
+      rec.onresult = (event) => {
+        const dit = event.results[0][0].transcript;
+        questionEl.value = dit;
+        statusEl.textContent = "Question dictée : « " + dit + " »";
+      };
+
+      rec.onerror = (e) => {
+        statusEl.textContent = "Erreur micro : " + e.error;
+      };
+    } else if (btnMic) {
+      btnMic.addEventListener("click", () => {
+        statusEl.textContent = "Micro non disponible sur ce navigateur.";
+      });
+    }
+
+    function construirePrompt(questionTexte) {
+      const infos = [];
+      if (ageEl && ageEl.value.trim()) infos.push("Âge : " + ageEl.value.trim());
+      if (paysEl && paysEl.value.trim()) infos.push("Pays/Ville : " + paysEl.value.trim());
+      if (posteEl && posteEl.value.trim()) infos.push("Poste : " + posteEl.value.trim());
+      if (systemeEl && systemeEl.value.trim()) infos.push("Système de jeu : " + systemeEl.value.trim());
+      if (infos.length === 0) return questionTexte;
+      return infos.join(" | ") + "\nQuestion : " + questionTexte;
+    }
+
+    async function appelerCoach(prompt) {
+      statusEl.textContent = "Réflexion du Coach IA...";
+      try {
+        const res = await fetch(RELAY_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            prompt,
+            model: MODEL,
+            systemInstruction: SYSTEM_COACH,
+          }),
+        });
+
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data?.error || "Erreur côté serveur");
+        }
+
+        const texteBrut =
+          data?.candidates?.[0]?.content?.parts?.[0]?.text ||
+          data?.text ||
+          "Aucune réponse reçue.";
+
+        const propre = nettoyerTexte(texteBrut);
+        outputEl.textContent = propre;
+        statusEl.textContent = "";
+        return propre;
+      } catch (err) {
+        statusEl.textContent = "Erreur : " + (err.message || err);
+      }
+    }
+
+    const btnAsk = document.getElementById("btnAsk");
+    const btnSpeak = document.getElementById("btnSpeak");
+    const btnStop = document.getElementById("btnStop");
+
+    if (btnAsk) {
+      btnAsk.addEventListener("click", async () => {
+        const q = (questionEl ? questionEl.value : "").trim();
+        if (!q) {
+          statusEl.textContent = "Écris ou dicte une question d'abord.";
+          return;
+        }
+        await appelerCoach(construirePrompt(q));
+      });
+    }
+
+    if (btnSpeak) {
+      btnSpeak.addEventListener("click", () => {
+        parler(outputEl ? outputEl.textContent : "");
+      });
+    }
+
+    if (btnStop) {
+      btnStop.addEventListener("click", () => {
+        if ("speechSynthesis" in window) {
+          window.speechSynthesis.cancel();
+        }
+        statusEl.textContent = "Lecture arrêtée.";
+      });
+    }
+  </script>
+</body>
+</html>
+ 
