@@ -107,18 +107,19 @@
 
   <script>
     // =========================================================
-    // LIGNE 113 : COLLE TON CODE API ENTRE LES GUILLEMETS CI-DESSOUS
-  const API_KEY = 
-
-
-    // =========================================================
+    // LIGNE 113 : COLLE TON CODE API ENTRE LES GUILLEMETS 
+  <script>
+    // =========================================================================
+    // RELAI CLOUDFLARE WORKER (LA CLÉ API RESTE SUR CLOUDFLARE)
+    const RELAY_URL = "https://shy-leaf-b527.wetshishembo.workers.dev";
+    // =========================================================================
 
     const MODEL = "gemini-3.5-flash-lite";
     const SYSTEM_COACH =
       "Tu es un entraîneur de football bienveillant, clair et pédagogue. " +
       "Adapte tes réponses à l'âge, au pays (aliments locaux accessibles), au poste " +
       "et au système de jeu du joueur. C'est TOI qui choisis et fixes les durées " +
-      "en minutes adaptées à chaque étape de la séance et des exercices (échauffement, " +
+      "en minutes adaptées à chaque étape de la séance (échauffement, " +
       "travail technique/tactique, récupération) selon l'âge et l'objectif du joueur. " +
       "Structure en 5 parties courtes : " +
       "1. ROLE & PLACEMENT, 2. SCHEMA TACTIQUE (texte simple), " +
@@ -129,9 +130,12 @@
     const statusEl = document.getElementById("status");
     const outputEl = document.getElementById("output");
     const questionEl = document.getElementById("question");
+    const ageEl = document.getElementById("age");
+    const countryEl = document.getElementById("country");
+    const systemeEl = document.getElementById("systeme");
 
     function nettoyerTexte(txt) {
-      return txt
+      return String(txt || "")
         .replace(/<[^>]+>/g, "")
         .replace(/```[a-z]*|```/gi, "")
         .replace(/\*\*/g, "")
@@ -150,14 +154,18 @@
       const utter = new SpeechSynthesisUtterance(propre);
       utter.lang = "fr-FR";
       utter.rate = 1.0;
-      utter.onstart = () => (statusEl.textContent = "Le Coach IA parle...");
-      utter.onend = () => (statusEl.textContent = "Lecture terminée.");
+      utter.onstart = () => {
+        statusEl.textContent = "Le Coach IA parle...";
+      };
+      utter.onend = () => {
+        statusEl.textContent = "Lecture terminée.";
+      };
       window.speechSynthesis.speak(utter);
     }
 
     const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
     const btnMic = document.getElementById("btnMic");
-    if (SpeechRec) {
+    if (SpeechRec && btnMic) {
       const rec = new SpeechRec();
       rec.lang = "fr-FR";
       rec.interimResults = false;
@@ -176,76 +184,82 @@
       rec.onerror = (e) => {
         statusEl.textContent = "Erreur micro : " + e.error;
       };
-    } else {
+    } else if (btnMic) {
       btnMic.addEventListener("click", () => {
-        statusEl.textContent = "Micro non disponible ici : ouvre la page dans Chrome.";
+        statusEl.textContent = "Micro non disponible sur ce navigateur.";
       });
     }
 
-    async function appelerCoach(prompt) {
-      const key = API_KEY.trim();
-      if (!key) {
-        outputEl.textContent = "Mets ton code API à la ligne 113 dans index.html.";
-        return;
-      }
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent?key=${encodeURIComponent(key)}`;
-      const body = {
-        system_instruction: { parts: [{ text: SYSTEM_COACH }] },
-        contents: [{ parts: [{ text: prompt }] }]
-      };
+    function construirePrompt(questionTexte) {
+      const infos = [];
+      if (ageEl && ageEl.value.trim()) infos.push("Âge : " + ageEl.value.trim());
+      if (countryEl && countryEl.value.trim()) infos.push("Pays/Ville : " + countryEl.value.trim());
+      if (systemeEl && systemeEl.value.trim()) infos.push("Système de jeu : " + systemeEl.value.trim());
+      if (infos.length === 0) return questionTexte;
+      return infos.join(" | ") + "\nQuestion : " + questionTexte;
+    }
 
-      for (let essai = 1; essai <= 3; essai++) {
-        statusEl.textContent = essai === 1 ? "Envoi au Coach IA..." : `Serveur occupé, essai ${essai}/3...`;
-        try {
-          const res = await fetch(url, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(body)
-          });
-          if (!res.ok) {
-            const errText = await res.text();
-            if ((res.status === 503 || errText.includes("503")) && essai < 3) {
-              await new Promise((r) => setTimeout(r, 2000));
-              continue;
-            }
-            throw new Error(`HTTP ${res.status}`);
-          }
-          const data = await res.json();
-          const reponse = data.candidates[0].content.parts[0].text.trim();
-          outputEl.textContent = reponse;
-          statusEl.textContent = "Réponse reçue.";
-          return;
-        } catch (err) {
-          if (essai === 3) {
-            outputEl.textContent = "Erreur appel IA : " + err.message;
-            statusEl.textContent = "Échec après 3 essais.";
-          }
+    async function appelerCoach(prompt) {
+      statusEl.textContent = "Réflexion du Coach IA...";
+      try {
+        const res = await fetch(RELAY_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            prompt,
+            model: MODEL,
+            systemInstruction: SYSTEM_COACH,
+          }),
+        });
+
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data?.error || "Erreur côté serveur");
         }
+
+        const texteBrut =
+          data?.candidates?.[0]?.content?.parts?.[0]?.text ||
+          data?.text ||
+          "Aucune réponse reçue.";
+
+        const propre = nettoyerTexte(texteBrut);
+        outputEl.textContent = propre;
+        statusEl.textContent = "";
+        return propre;
+      } catch (err) {
+        statusEl.textContent = "Erreur : " + (err.message || err);
       }
     }
 
-    document.getElementById("btnAsk").addEventListener("click", () => {
-      const nom = document.getElementById("nom").value.trim() || "Joueur";
-      const pays = document.getElementById("pays").value.trim() || "Non précisé";
-      const age = document.getElementById("age").value.trim() || "Non précisé";
-      const poste = document.getElementById("poste").value.trim() || "Non précisé";
-      const systeme = document.getElementById("systeme").value.trim() || "Non précisé";
-      const q = questionEl.value.trim() || "Donne-moi un programme d'entraînement et des conseils tactiques adaptés.";
+    const btnAsk = document.getElementById("btnAsk");
+    const btnSpeak = document.getElementById("btnSpeak");
+    const btnStop = document.getElementById("btnStop");
 
-      const prompt =
-        `Joueur : ${nom}\nPays : ${pays}\nÂge : ${age}\n` +
-        `Poste : ${poste}\nSystème : ${systeme}\nDemande : ${q}`;
-      appelerCoach(prompt);
-    });
+    if (btnAsk) {
+      btnAsk.addEventListener("click", async () => {
+        const q = (questionEl ? questionEl.value : "").trim();
+        if (!q) {
+          statusEl.textContent = "Écris ou dicte une question d'abord.";
+          return;
+        }
+        await appelerCoach(construirePrompt(q));
+      });
+    }
 
-    document.getElementById("btnSpeak").addEventListener("click", () => {
-      parler(outputEl.textContent);
-    });
+    if (btnSpeak) {
+      btnSpeak.addEventListener("click", () => {
+        parler(outputEl ? outputEl.textContent : "");
+      });
+    }
 
-    document.getElementById("btnStop").addEventListener("click", () => {
-      if ("speechSynthesis" in window) window.speechSynthesis.cancel();
-      statusEl.textContent = "Voix arrêtée.";
-    });
+    if (btnStop) {
+      btnStop.addEventListener("click", () => {
+        if ("speechSynthesis" in window) {
+          window.speechSynthesis.cancel();
+        }
+        statusEl.textContent = "Lecture arrêtée.";
+      });
+    }
   </script>
 </body>
 </html>
